@@ -25,7 +25,7 @@ use dashmap::DashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio_util::sync::CancellationToken;
-use tracing::{debug, info};
+use tracing::{debug, error, info};
 use uuid::Uuid;
 
 /// Connection configuration for a Cassandra cluster
@@ -138,8 +138,12 @@ impl CassandraClient {
             active_queries: Arc::new(DashMap::new()),
         };
 
-        // Load initial metadata
-        client.refresh_metadata().await?;
+        // Load initial metadata - don't fail connection if this fails
+        // Metadata can be refreshed later when needed
+        if let Err(e) = client.refresh_metadata().await {
+            error!("Failed to refresh metadata on connect (non-fatal): {}", e);
+            info!("Connection will proceed, metadata can be refreshed later");
+        }
 
         Ok(client)
     }

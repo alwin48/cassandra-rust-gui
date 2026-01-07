@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react'
+import React, { useState, useMemo, useEffect, useRef } from 'react'
 import { FixedSizeList as List } from 'react-window'
 import { Download, ChevronLeft, ChevronRight } from 'lucide-react'
 import './ResultsViewer.css'
@@ -11,26 +11,65 @@ const ResultsViewer: React.FC<ResultsViewerProps> = ({ results }) => {
   const [viewMode, setViewMode] = useState<'table' | 'json'>('table')
   const [currentPage, setCurrentPage] = useState(0)
   const [pagingState, setPagingState] = useState<string | null>(null)
+  const [listHeight, setListHeight] = useState(600)
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  // Update list height when container size changes
+  useEffect(() => {
+    const updateHeight = () => {
+      if (containerRef.current) {
+        const toolbarHeight = 50 // Approximate toolbar height
+        const headerHeight = 32 // Header row height
+        const newHeight = containerRef.current.clientHeight - toolbarHeight - headerHeight
+        setListHeight(Math.max(200, newHeight))
+      }
+    }
+
+    updateHeight()
+    window.addEventListener('resize', updateHeight)
+    const interval = setInterval(updateHeight, 100) // Check periodically
+
+    return () => {
+      window.removeEventListener('resize', updateHeight)
+      clearInterval(interval)
+    }
+  }, [])
 
   const rows = useMemo(() => {
-    if (!results || !results.rows) return []
+    if (!results || !results.rows) {
+      console.log('No results or rows:', { results })
+      return []
+    }
+    console.log('Rows found:', results.rows.length, 'First row:', results.rows[0])
     return results.rows
   }, [results])
 
   const columns = useMemo(() => {
-    if (!results || rows.length === 0) return []
-    return Object.keys(rows[0])
+    if (!results || rows.length === 0) {
+      console.log('No columns - rows length:', rows.length)
+      return []
+    }
+    const cols = Object.keys(rows[0])
+    console.log('Columns found:', cols)
+    return cols
   }, [results, rows])
 
   const Row = ({ index, style }: { index: number; style: React.CSSProperties }) => {
     const row = rows[index]
+    if (!row) {
+      console.error('Row at index', index, 'is undefined')
+      return <div style={style}>Error: Row not found</div>
+    }
     return (
       <div style={style} className="result-row">
-        {columns.map((col, colIdx) => (
-          <div key={colIdx} className="result-cell" style={{ width: `${100 / columns.length}%` }}>
-            {formatValue(row[col])}
-          </div>
-        ))}
+        {columns.map((col, colIdx) => {
+          const value = row[col]
+          return (
+            <div key={colIdx} className="result-cell" style={{ width: `${100 / columns.length}%` }}>
+              {formatValue(value)}
+            </div>
+          )
+        })}
       </div>
     )
   }
@@ -81,6 +120,16 @@ const ResultsViewer: React.FC<ResultsViewerProps> = ({ results }) => {
     }
   }
 
+  // Debug logging
+  useEffect(() => {
+    if (results) {
+      console.log('ResultsViewer - results:', results)
+      console.log('ResultsViewer - rows:', rows)
+      console.log('ResultsViewer - columns:', columns)
+      console.log('ResultsViewer - listHeight:', listHeight)
+    }
+  }, [results, rows, columns, listHeight])
+
   if (!results) {
     return (
       <div className="results-viewer">
@@ -125,7 +174,7 @@ const ResultsViewer: React.FC<ResultsViewerProps> = ({ results }) => {
         </div>
       </div>
 
-      <div className="results-content">
+      <div className="results-content" ref={containerRef}>
         {viewMode === 'table' ? (
           <>
             {columns.length > 0 && (
@@ -137,15 +186,25 @@ const ResultsViewer: React.FC<ResultsViewerProps> = ({ results }) => {
                 ))}
               </div>
             )}
-            {rows.length > 0 ? (
-              <List
-                height={600}
-                itemCount={rows.length}
-                itemSize={32}
-                width="100%"
-              >
-                {Row}
-              </List>
+            {rows.length > 0 && columns.length > 0 ? (
+              <div style={{ flex: 1, overflow: 'hidden', minHeight: 0 }}>
+                <List
+                  height={listHeight}
+                  itemCount={rows.length}
+                  itemSize={32}
+                  width="100%"
+                  style={{ overflowX: 'auto' }}
+                >
+                  {Row}
+                </List>
+              </div>
+            ) : rows.length > 0 && columns.length === 0 ? (
+              <div className="results-empty">
+                <p>Rows returned but no columns detected. Showing JSON view.</p>
+                <pre className="results-json">
+                  {JSON.stringify(results, null, 2)}
+                </pre>
+              </div>
             ) : (
               <div className="results-empty">No rows returned</div>
             )}

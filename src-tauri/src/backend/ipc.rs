@@ -8,6 +8,7 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tokio::sync::RwLock;
+use tokio::time::{timeout, Duration};
 use tracing::{error, info};
 use uuid::Uuid;
 
@@ -129,8 +130,11 @@ pub async fn connect_cluster(request: ConnectionRequest) -> Result<String, Strin
         tls_cert_path: None,
     };
 
-    let client = CassandraClient::connect(config)
+    // Add timeout to connection attempt (30 seconds)
+    let connect_future = CassandraClient::connect(config);
+    let client = timeout(Duration::from_secs(30), connect_future)
         .await
+        .map_err(|_| "Connection timeout: Failed to connect within 30 seconds".to_string())?
         .map_err(|e| format!("Failed to connect: {}", e))?;
 
     let client_arc = Arc::new(client);
